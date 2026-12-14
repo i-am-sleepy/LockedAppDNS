@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shishir.appdns.BuildConfig
 import com.shishir.appdns.data.ExitBehavior
+import com.shishir.appdns.lock.LockManager
 import com.shishir.appdns.data.ThemeMode
 import com.shishir.appdns.ui.AppViewModel
 import com.shishir.appdns.ui.components.Pressable
@@ -166,8 +167,33 @@ fun SettingsScreen(
             }
         }
 
-        // Source
+        // Accountability lock
         StaggerIn(4) {
+            val lockUi by LockManager.ui.collectAsStateWithLifecycle()
+            SettingsGroup("ACCOUNTABILITY LOCK") {
+                when (lockUi.mode) {
+                    LockManager.Mode.DISARMED -> SettingRow(
+                        "Arm lock",
+                        "Test build: locks rules and settings. Partner pairing comes in a later phase.",
+                        onClick = { LockManager.arm() }
+                    )
+                    LockManager.Mode.UNLOCKED -> {
+                        SettingRow("Lock now", "End the unlocked period early.", onClick = { LockManager.relock() })
+                        if (BuildConfig.LOCK_DEBUG_UNLOCK) {
+                            SettingRow(
+                                "Disarm lock (test)",
+                                "Removes the lock entirely. Test builds only.",
+                                onClick = { LockManager.disarm() }
+                            )
+                        }
+                    }
+                    LockManager.Mode.LOCKED -> {}
+                }
+            }
+        }
+
+        // Source
+        StaggerIn(5) {
             SettingsGroup("SOURCE") {
                 SettingRow(
                     "Source code",

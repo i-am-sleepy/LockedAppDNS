@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shishir.appdns.core.PrivateDns
+import com.shishir.appdns.lock.LockManager
 import com.shishir.appdns.ui.AppViewModel
 import com.shishir.appdns.ui.components.Pressable
 import com.shishir.appdns.ui.components.RubberSwitch
@@ -64,6 +65,7 @@ fun HomeScreen(
     val currentLabel by vm.engine.currentLabel.collectAsState()
     val switchCount by vm.engine.switchCount.collectAsState()
     val accConnected by vm.engine.accessibilityConnected.collectAsState()
+    val lockUi by LockManager.ui.collectAsStateWithLifecycle()
 
     val protectionOn = snap.prefs.autoSwitch
     val ready = status.coreReady
@@ -147,7 +149,11 @@ fun HomeScreen(
                     Column(Modifier.weight(1f)) {
                         Text("Per-app protection", fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (protectionOn) "Switches DNS with your apps" else "Tap to resume",
+                            when {
+                                lockUi.mode == LockManager.Mode.LOCKED -> "Locked — partner approval needed"
+                                protectionOn -> "Switches DNS with your apps"
+                                else -> "Tap to resume"
+                            },
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -155,7 +161,7 @@ fun HomeScreen(
                     RubberSwitch(
                         checked = protectionOn,
                         onCheckedChange = { vm.engine.setAutoSwitch(it) },
-                        enabled = ready
+                        enabled = ready && lockUi.mode != LockManager.Mode.LOCKED
                     )
                 }
             }

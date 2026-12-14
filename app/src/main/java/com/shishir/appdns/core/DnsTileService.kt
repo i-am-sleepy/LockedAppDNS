@@ -4,6 +4,7 @@ import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.shishir.appdns.R
+import com.shishir.appdns.lock.LockManager
 
 /** Quick-settings shield: one tap toggles per-app protection. */
 class DnsTileService : TileService() {
@@ -35,6 +36,7 @@ class DnsTileService : TileService() {
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             tile.subtitle = when {
                 !ready -> "Setup needed"
+                LockManager.isLocked() -> "Locked"
                 !on -> "Paused"
                 engine.sysMode.value == PrivateDns.MODE_HOST -> engine.sysHost.value ?: "Active"
                 engine.sysMode.value == PrivateDns.MODE_AUTO -> "Automatic"

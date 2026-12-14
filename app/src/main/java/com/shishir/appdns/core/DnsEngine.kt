@@ -5,10 +5,12 @@ import android.database.ContentObserver
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import com.shishir.appdns.data.AppsRepo
 import com.shishir.appdns.data.ExitBehavior
 import com.shishir.appdns.data.Store
+import com.shishir.appdns.lock.LockManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,13 +61,14 @@ class DnsEngine private constructor(private val context: Context) {
     @Volatile private var appliedMode: String = _sysMode.value
     @Volatile private var appliedHost: String? = _sysHost.value
     @Volatile private var service: AppDnsAccessibilityService? = null
+    @Volatile private var lastSelfWrite = 0L
 
     private val labelCache = ConcurrentHashMap<String, String>()
 
     init {
         // Keep UI + cache in sync when DNS is changed outside the app.
         val observer = object : ContentObserver(main) {
-            override fun onChange(selfChange: Boolean) = refresh()
+            override fun onChange(selfChange: Boolean) { refreshOrEnforce() }
         }
         cr.registerContentObserver(Settings.Global.getUriFor("private_dns_mode"), false, observer)
         cr.registerContentObserver(Settings.Global.getUriFor("private_dns_specifier"), false, observer)
@@ -74,7 +77,8 @@ class DnsEngine private constructor(private val context: Context) {
         val screenReceiver = object : android.content.BroadcastReceiver() {
             override fun onReceive(c: Context, intent: android.content.Intent) {
                 if (intent.action == android.content.Intent.ACTION_SCREEN_ON) {
-                    refresh()
+                    LockManager.tick()
+                    refreshOrEnforce()
                     lastPkg = null
                     main.postDelayed({
                         val pkg = try {
@@ -130,7 +134,9 @@ class DnsEngine private constructor(private val context: Context) {
     /** Writes only when the target differs from what we last applied. */
     private fun applyLocked(mode: String, host: String?) {
         if (mode == appliedMode && (mode != PrivateDns.MODE_HOST || host == appliedHost)) return
+        lastSelfWrite = SystemClock.elapsedRealtime()
         val ok = PrivateDns.apply(cr, mode, host)
+        lastSelfWrite = SystemClock.elapsedRealtime()
         if (ok) {
             appliedMode = mode
             appliedHost = host
@@ -176,7 +182,7 @@ class DnsEngine private constructor(private val context: Context) {
     }
 
     fun setAutoSwitch(on: Boolean) {
-        store.setPrefs { it.copy(autoSwitch = on) }
+        if (!store.setPrefs { it.copy(autoSwitch = on) }) return
         if (!on) {
             activeRulePkg = null
             applyLocked(PrivateDns.MODE_OFF, null)
@@ -188,6 +194,10 @@ class DnsEngine private constructor(private val context: Context) {
 
     /** Manual apply from the UI (profile preview / test). */
     fun applyNow(mode: String, host: String?) {
+        if (LockManager.isLocked()) {
+            LockManager.recordTamper("apply_now_blocked")
+            return
+        }
         applyLocked(mode, host)
     }
 
@@ -195,10 +205,60 @@ class DnsEngine private constructor(private val context: Context) {
         service = svc
         _accessibilityConnected.value = connected
         if (connected) {
-            refresh()
+            refreshOrEnforce()
             reapply()
         }
         Watchdog.sync(context)
+    }
+
+    /** Reads real system state; while locked, reverts any manual Private DNS change first. */
+    fun refreshOrEnforce() {
+        if (!enforceIfLocked()) refresh()
+    }
+
+    /** True if a foreign Private DNS change was found and reverted. */
+    private fun enforceIfLocked(): Boolean {
+        if (LockManager.mode() != LockManager.Mode.LOCKED) return false
+        if (SystemClock.elapsedRealtime() - lastSelfWrite < 500L) return false   // our own two-step write
+        val snap = store.current
+        if (!snap.prefs.autoSwitch) return false
+        val exp = ExpectedDns.of(snap, activeRulePkg) ?: return false
+        val mode = PrivateDns.mode(cr)
+        val host = PrivateDns.specifier(cr)
+        val matches = mode == exp.first && (exp.first != PrivateDns.MODE_HOST || host == exp.second)
+        if (matches) return false
+        LockManager.recordTamper("private_dns_changed:$mode")
+        forceApply(exp.first, exp.second)
+        return true
+    }
+
+    /** Writes regardless of the cache (the cache may be stale after a foreign change). */
+    private fun forceApply(mode: String, host: String?) {
+        lastSelfWrite = SystemClock.elapsedRealtime()
+        val ok = PrivateDns.apply(cr, mode, host)
+        lastSelfWrite = SystemClock.elapsedRealtime()
+        if (ok) {
+            appliedMode = mode
+            appliedHost = host
+            main.post {
+                _sysMode.value = mode
+                _sysHost.value = host
+            }
+            notifyTile()
+        } else {
+            main.post {
+                _securePermission.value = PrivateDns.hasPermission(context)
+                Watchdog.sync(context)
+            }
+        }
+    }
+
+    /** The lock (re)engaged: switch protection back on and put Private DNS back to the expected state. */
+    fun enforceNow() {
+        store.forceAutoSwitchOn()
+        reapply()
+        ExpectedDns.of(store.current, activeRulePkg)?.let { forceApply(it.first, it.second) }
+        notifyTile()
     }
 
     fun labelOf(pkg: String): String {

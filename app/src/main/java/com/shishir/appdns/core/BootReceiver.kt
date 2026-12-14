@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import com.shishir.appdns.lock.LockManager
 
 /**
  * Runs after reboot / app update and on a gentle periodic alarm.
@@ -18,7 +19,10 @@ class BootReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
-            ACTION_CHECK -> {
+            ACTION_CHECK,
+            LockManager.ACTION_LOCK_TICK -> {
+                LockManager.init(context)
+                LockManager.tick()
                 Watchdog.sync(context)
                 schedulePeriodicCheck(context)
             }

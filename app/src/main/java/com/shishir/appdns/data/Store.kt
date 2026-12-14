@@ -2,6 +2,7 @@ package com.shishir.appdns.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.shishir.appdns.lock.LockManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,9 +24,25 @@ class Store(context: Context) {
     val snapshot: StateFlow<Snapshot> = _snapshot.asStateFlow()
     val current: Snapshot get() = _snapshot.value
 
+    /** Every user-driven config change goes through here. Refused (returns false) while locked. */
     @Synchronized
-    fun update(transform: (Snapshot) -> Snapshot) {
+    fun update(transform: (Snapshot) -> Snapshot): Boolean {
+        if (LockManager.isLocked()) {
+            LockManager.recordTamper("config_write_blocked")
+            return false
+        }
         val next = transform(_snapshot.value)
+        _snapshot.value = next
+        disk.execute { persist(next) }
+        return true
+    }
+
+    /** Lock-internal: protection is switched back on when the lock (re)engages. Not reachable from the UI. */
+    @Synchronized
+    fun forceAutoSwitchOn() {
+        val s = _snapshot.value
+        if (s.prefs.autoSwitch) return
+        val next = s.copy(prefs = s.prefs.copy(autoSwitch = true))
         _snapshot.value = next
         disk.execute { persist(next) }
     }

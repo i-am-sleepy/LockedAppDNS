@@ -12,8 +12,11 @@ android {
         applicationId = "com.shishir.appdns.locked"
         minSdk = 28
         targetSdk = 35
-        versionCode = 31
-        versionName = "3.0-lock1"
+        versionCode = 32
+        versionName = "3.0-lock2"
+        // TEMPORARY test scaffold (Phase 2-3): lets this build unlock itself locally. Removed in Phase 4,
+        // when unlocking requires a cryptographically verified approval from the partner.
+        buildConfigField("boolean", "LOCK_DEBUG_UNLOCK", "true")
     }
 
     signingConfigs {
@@ -72,4 +75,5 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.8.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
 }

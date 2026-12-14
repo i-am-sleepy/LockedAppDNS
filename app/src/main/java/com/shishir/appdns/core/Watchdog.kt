@@ -71,7 +71,7 @@ object Watchdog {
         val status = check(context)
         DnsEngine.get(context).let { engine ->
             // keep engine flows fresh even if the service is dead
-            engine.refresh()
+            engine.refreshOrEnforce()
         }
         if (status.coreReady) {
             NotificationManagerCompat.from(context).cancel(NOTIF_ID)

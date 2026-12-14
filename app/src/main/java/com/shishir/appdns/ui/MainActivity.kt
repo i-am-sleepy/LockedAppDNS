@@ -60,9 +60,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.shishir.appdns.lock.LockManager
 import com.shishir.appdns.ui.components.Pressable
 import com.shishir.appdns.ui.screens.AppsScreen
 import com.shishir.appdns.ui.screens.HomeScreen
+import com.shishir.appdns.ui.screens.LockGate
 import com.shishir.appdns.ui.screens.ProfilesScreen
 import com.shishir.appdns.ui.screens.SettingsScreen
 import com.shishir.appdns.ui.screens.SetupScreen
@@ -115,6 +117,7 @@ private fun AppRoot(vm: AppViewModel, setupSignal: Int) {
     val snackbar = remember { SnackbarHostState() }
 
     LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        LockManager.tick()
         vm.refreshStatus()
     }
 
@@ -171,15 +174,17 @@ private fun AppRoot(vm: AppViewModel, setupSignal: Int) {
                     onProfiles = { nav.navigate(Routes.PROFILES) }
                 )
             }
-            composable(Routes.APPS) { AppsScreen(vm, snackbar) }
-            composable(Routes.PROFILES) { ProfilesScreen(vm, snackbar) }
+            composable(Routes.APPS) { LockGate { AppsScreen(vm, snackbar) } }
+            composable(Routes.PROFILES) { LockGate { ProfilesScreen(vm, snackbar) } }
             composable(Routes.SETTINGS) {
+              LockGate {
                 SettingsScreen(
                     vm = vm,
                     snackbar = snackbar,
                     onSetup = { nav.navigate(Routes.SETUP) },
                     onProfiles = { nav.navigate(Routes.PROFILES) }
                 )
+              }
             }
             composable(Routes.SETUP) {
                 SetupScreen(vm = vm, onDone = {
