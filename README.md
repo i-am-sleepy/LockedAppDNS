@@ -1,3 +1,5 @@
+> **LockedAppDNS** is a fork of [Shishir-ip/AppDNS](https://github.com/Shishir-ip/AppDNS) that adds a two-person accountability lock (work in progress). Package id: `com.shishir.appdns.locked` (installs next to the original). The in-app updater is removed; builds come from GitHub Actions → Releases → `latest-build`.
+
 <div align="center">
 
 # AppDNS
@@ -59,7 +61,7 @@ AppDNS lets you pick a **different Private DNS provider for each app**. Open you
 3. **Grant the DNS permission once** (no root needed). Connect your phone to a PC with USB debugging enabled and run:
 
    ```bash
-   adb shell pm grant com.shishir.appdns android.permission.WRITE_SECURE_SETTINGS
+   adb shell pm grant com.shishir.appdns.locked android.permission.WRITE_SECURE_SETTINGS
    ```
 
    No PC? Use wireless debugging with an on-device ADB app like **LADB** or **Shizuku** — the Setup screen has a copy button for the command.

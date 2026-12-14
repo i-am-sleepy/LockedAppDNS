@@ -9,11 +9,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.shishir.appdns"
+        applicationId = "com.shishir.appdns.locked"
         minSdk = 28
         targetSdk = 35
-        versionCode = 30
-        versionName = "3.0"
+        versionCode = 31
+        versionName = "3.0-lock1"
     }
 
     signingConfigs {

@@ -44,16 +44,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shishir.appdns.BuildConfig
-import com.shishir.appdns.core.UpdateManager
 import com.shishir.appdns.data.ExitBehavior
 import com.shishir.appdns.data.ThemeMode
 import com.shishir.appdns.ui.AppViewModel
-import com.shishir.appdns.ui.UpdateState
 import com.shishir.appdns.ui.components.Pressable
 import com.shishir.appdns.ui.components.RubberSwitch
 import com.shishir.appdns.ui.components.ShieldMark
 import com.shishir.appdns.ui.components.StaggerIn
-import com.shishir.appdns.ui.components.UpdateDialog
 import kotlinx.coroutines.launch
 
 @Composable
@@ -69,12 +66,6 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var confirmReset by remember { mutableStateOf(false) }
     val prefs = snap.prefs
-    val updateState by vm.update.collectAsState()
-    var showUpdateDialog by remember { mutableStateOf(false) }
-
-    androidx.compose.runtime.LaunchedEffect(updateState) {
-        if (updateState is UpdateState.Ready) showUpdateDialog = true
-    }
 
     Column(
         Modifier
@@ -175,23 +166,15 @@ fun SettingsScreen(
             }
         }
 
-        // Updates & source
+        // Source
         StaggerIn(4) {
-            SettingsGroup("UPDATES & SOURCE") {
-                SettingRow(
-                    "Check for updates",
-                    "Current version ${BuildConfig.VERSION_NAME}",
-                    onClick = {
-                        showUpdateDialog = true
-                        vm.checkForUpdates()
-                    }
-                )
+            SettingsGroup("SOURCE") {
                 SettingRow(
                     "Source code",
-                    "github.com/Shishir-ip/AppDNS",
+                    "github.com/i-am-sleepy/LockedAppDNS",
                     onClick = {
                         context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(UpdateManager.REPO_URL))
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/i-am-sleepy/LockedAppDNS"))
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
                     }
@@ -238,18 +221,6 @@ fun SettingsScreen(
                 )
             }
         }
-    }
-
-    if (showUpdateDialog && updateState !is UpdateState.Idle) {
-        UpdateDialog(
-            state = updateState,
-            onDismiss = {
-                showUpdateDialog = false
-                vm.dismissUpdate()
-            },
-            onRetry = { vm.checkForUpdates() },
-            onDownload = { vm.downloadUpdate(it) }
-        )
     }
 
     if (confirmReset) {

@@ -1,0 +1,62 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Android SDK components
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+
+      - name: Restore signing key
+        env:
+          KS_B64: ${{ secrets.APPDNS_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS_B64" ]; then echo "::error::Secret APPDNS_KEYSTORE_B64 is missing"; exit 1; fi
+          echo "$KS_B64" | base64 -d > appdns-v3.keystore
+
+      - name: Build release APK
+        env:
+          APPDNS_STORE_PASSWORD: ${{ secrets.APPDNS_STORE_PASSWORD }}
+          APPDNS_KEY_PASSWORD: ${{ secrets.APPDNS_KEY_PASSWORD }}
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Collect APK
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk AppDNS-Locked.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs AppDNS-Locked.apk | head -3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AppDNS-Locked
+          path: AppDNS-Locked.apk
+
+      - name: Publish rolling release (latest-build)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-build --cleanup-tag -y || true
+          gh release create latest-build AppDNS-Locked.apk \
+            --title "Latest build" --prerelease \
+            --notes "Commit ${GITHUB_SHA::7} — built by GitHub Actions"
