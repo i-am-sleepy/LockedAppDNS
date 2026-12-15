@@ -1,0 +1,71 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function pairData(pid) { return get(/databases/$(database)/documents/pairs/$(pid)).data; }
+    function isLockOf(pid) { return signedIn() && pairData(pid).lockUid == request.auth.uid; }
+    function isApproverOf(pid) { return signedIn() && pairData(pid).get('approverUid', '') == request.auth.uid; }
+
+    match /pairs/{pid} {
+      // The 128-bit pairing id only exists inside the QR code, so a signed-in client that knows it may read it.
+      // Listing is never allowed. Approvals are NOT trusted from here: the phones verify signatures themselves.
+      allow get: if signedIn();
+      allow list: if false;
+      allow delete: if false;
+
+      allow create: if signedIn()
+        && request.resource.data.lockUid == request.auth.uid
+        && request.resource.data.state == 'open'
+        && request.resource.data.keys().hasOnly(['lockUid', 'lockPub', 'state', 'createdAt', 'expiresAt']);
+
+      // 1) the partner's phone claims an open pairing
+      allow update: if signedIn()
+        && resource.data.state == 'open'
+        && request.resource.data.state == 'claimed'
+        && request.resource.data.approverUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['state', 'approverUid', 'approverPub', 'approverDev', 'proof']);
+
+      // 2) the locked phone confirms with its signature (checked by the partner's app)
+      allow update: if signedIn()
+        && resource.data.lockUid == request.auth.uid
+        && resource.data.state == 'claimed'
+        && request.resource.data.state == 'paired'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'lockConfirm']);
+
+      // 3) heartbeat and push tokens (later phases)
+      allow update: if signedIn()
+        && resource.data.state == 'paired'
+        && resource.data.lockUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeenAt', 'lockFcm']);
+      allow update: if signedIn()
+        && resource.data.state == 'paired'
+        && resource.data.get('approverUid', '') == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approverFcm']);
+
+      // Later phases (untested until then): unlock requests, signed grants, emergency codes
+      match /requests/{rid} {
+        allow create: if isLockOf(pid) && request.resource.data.status == 'pending';
+        allow get, list: if isLockOf(pid) || isApproverOf(pid);
+        allow update, delete: if false;
+      }
+      match /grants/{rid} {
+        allow create: if isApproverOf(pid);
+        allow get, list: if isLockOf(pid) || isApproverOf(pid);
+        allow update, delete: if false;
+      }
+      match /codes/{cid} {
+        allow create: if isApproverOf(pid);
+        allow get, list: if isLockOf(pid) || isApproverOf(pid);
+        allow update: if isLockOf(pid)
+          && resource.data.used == false
+          && request.resource.data.used == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedAt']);
+        allow delete: if false;
+      }
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}

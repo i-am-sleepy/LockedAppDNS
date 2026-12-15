@@ -65,6 +65,7 @@ import com.shishir.appdns.ui.components.Pressable
 import com.shishir.appdns.ui.screens.AppsScreen
 import com.shishir.appdns.ui.screens.HomeScreen
 import com.shishir.appdns.ui.screens.LockGate
+import com.shishir.appdns.ui.screens.PairingScreen
 import com.shishir.appdns.ui.screens.ProfilesScreen
 import com.shishir.appdns.ui.screens.SettingsScreen
 import com.shishir.appdns.ui.screens.SetupScreen
@@ -107,6 +108,7 @@ private object Routes {
     const val PROFILES = "profiles"
     const val SETTINGS = "settings"
     const val SETUP = "setup"
+    const val PAIR = "pair"
 }
 
 @Composable
@@ -182,9 +184,13 @@ private fun AppRoot(vm: AppViewModel, setupSignal: Int) {
                     vm = vm,
                     snackbar = snackbar,
                     onSetup = { nav.navigate(Routes.SETUP) },
-                    onProfiles = { nav.navigate(Routes.PROFILES) }
+                    onProfiles = { nav.navigate(Routes.PROFILES) },
+                    onPair = { nav.navigate(Routes.PAIR) }
                 )
               }
+            }
+            composable(Routes.PAIR) {
+                PairingScreen(onDone = { nav.popBackStack() })
             }
             composable(Routes.SETUP) {
                 SetupScreen(vm = vm, onDone = {

@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.gms.google-services")
 }
 
 android {
@@ -12,8 +13,8 @@ android {
         applicationId = "com.shishir.appdns.locked"
         minSdk = 28
         targetSdk = 35
-        versionCode = 32
-        versionName = "3.0-lock2"
+        versionCode = 33
+        versionName = "3.0-lock3"
         // TEMPORARY test scaffold (Phase 2-3): lets this build unlock itself locally. Removed in Phase 4,
         // when unlocking requires a cryptographically verified approval from the partner.
         buildConfigField("boolean", "LOCK_DEBUG_UNLOCK", "true")
@@ -55,6 +56,9 @@ android {
         compose = true
         buildConfig = true
     }
+    // Pairing/crypto code shared with the approver app.
+    sourceSets.getByName("main").java.srcDir("../shared/src/main/kotlin")
+
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
@@ -74,6 +78,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.navigation:navigation-compose:2.8.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.zxing:core:3.5.3")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
 }

@@ -1,0 +1,124 @@
+package com.shishir.appdns.approver
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.google.firebase.firestore.FirebaseFirestore
+import com.shishir.appdns.shared.Backend
+import com.shishir.appdns.shared.Crypto
+import com.shishir.appdns.shared.DeviceKeys
+import com.shishir.appdns.shared.PairingException
+import com.shishir.appdns.shared.PairingRecord
+import com.shishir.appdns.shared.PairingStorage
+import com.shishir.appdns.shared.Protocol
+import com.shishir.appdns.shared.await
+import com.shishir.appdns.shared.docFlow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Partner side of pairing (see [Protocol]). */
+class ApproverViewModel(app: Application) : AndroidViewModel(app) {
+
+    sealed interface UiState {
+        data object Unpaired : UiState
+        data class Working(val step: String) : UiState
+        data class Paired(val ownFp: String, val lockFp: String) : UiState
+        data class Failed(val message: String) : UiState
+    }
+
+    private val storage = PairingStorage(app, SEAL_ALIAS)
+    private val _state = MutableStateFlow<UiState>(UiState.Unpaired)
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    init {
+        storage.load()?.let {
+            _state.value = UiState.Paired(
+                Crypto.fingerprint(DeviceKeys.publicKey(KEY_ALIAS)),
+                Crypto.fingerprint(Crypto.unb64(it.peerPub))
+            )
+        }
+    }
+
+    fun pair(text: String) {
+        if (_state.value is UiState.Working || _state.value is UiState.Paired) return
+        viewModelScope.launch {
+            try {
+                run(text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: PairingException) {
+                _state.value = UiState.Failed(e.message ?: "Pairing failed.")
+            } catch (e: Exception) {
+                _state.value = UiState.Failed(Backend.friendly(e))
+            }
+        }
+    }
+
+    fun fail(message: String) { _state.value = UiState.Failed(message) }
+
+    private suspend fun run(text: String) {
+        val ctx = getApplication<Application>()
+        val qr = Protocol.decodeQr(text) ?: throw PairingException("That is not an AppDNS pairing code.")
+        val ownDev = Protocol.deviceTag(Backend.androidId(ctx))
+        if (qr.dev == ownDev && !BuildConfig.ALLOW_SAME_DEVICE) {
+            throw PairingException("This is the same phone as the one being locked. The partner must use their own phone.")
+        }
+
+        _state.value = UiState.Working("Contacting the server…")
+        val uid = Backend.net { Backend.ensureSignedIn() }
+        val ownPub = Crypto.b64(DeviceKeys.publicKey(KEY_ALIAS))
+        val ref = FirebaseFirestore.getInstance().collection("pairs").document(qr.pairId)
+
+        val snap = Backend.net { ref.get().await() }
+        if (!snap.exists() || snap.getString("state") != "open") {
+            throw PairingException("This pairing code is expired or was already used.")
+        }
+        if (snap.getString("lockPub") != qr.lockPub) {
+            throw PairingException("The code does not match the server record. Ask for a new one.")
+        }
+        val expiresAt = snap.getLong("expiresAt") ?: 0L
+        if (System.currentTimeMillis() > expiresAt) throw PairingException("This pairing code has expired. Ask for a new one.")
+
+        _state.value = UiState.Working("Pairing…")
+        val proof = Crypto.b64(Protocol.claimProof(qr.secret, qr.pairId, qr.lockPub, ownPub, uid))
+        Backend.net {
+            ref.update(
+                mapOf(
+                    "state" to "claimed",
+                    "approverUid" to uid,
+                    "approverPub" to ownPub,
+                    "approverDev" to ownDev,
+                    "proof" to proof
+                )
+            ).await()
+        }
+
+        _state.value = UiState.Working("Waiting for the other phone to confirm…")
+        val paired = withTimeoutOrNull(120_000L) {
+            ref.docFlow().filterNotNull().first { it.getString("state") == "paired" }
+        } ?: throw PairingException("The other phone did not confirm in time. Ask for a new code.")
+
+        // The locked phone signs both public keys; its own key came to us through the QR code.
+        val sig = try { Crypto.unb64(paired.getString("lockConfirm") ?: "") } catch (_: Exception) { ByteArray(0) }
+        if (!Crypto.verify(Crypto.unb64(qr.lockPub), Protocol.confirmInput(qr.pairId, ownPub, qr.lockPub), sig)) {
+            throw PairingException("The confirmation signature is invalid. Pairing was not completed.")
+        }
+
+        val lockUid = paired.getString("lockUid") ?: throw PairingException("Server record incomplete.")
+        if (!storage.save(PairingRecord(qr.pairId, qr.lockPub, lockUid, uid, System.currentTimeMillis()))) {
+            throw PairingException("Could not save the pairing on this phone.")
+        }
+        _state.value = UiState.Paired(Crypto.fingerprint(Crypto.unb64(ownPub)), Crypto.fingerprint(Crypto.unb64(qr.lockPub)))
+    }
+
+    private companion object {
+        const val KEY_ALIAS = "appdns_approver_key"
+        const val SEAL_ALIAS = "appdns_approver_seal"
+    }
+}

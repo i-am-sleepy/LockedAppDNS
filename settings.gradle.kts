@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "AppDNS"
 include(":app")
+include(":approver")

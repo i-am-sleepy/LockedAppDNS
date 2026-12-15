@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "288952255674",
+    "project_id": "appdns-lock",
+    "storage_bucket": "appdns-lock.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:288952255674:android:8c0db67f6a22748dc5ae83",
+        "android_client_info": {
+          "package_name": "com.shishir.appdns.approver"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD5GwHfqGK65n3RGk5gFTzaaqTZY-bcHz0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:288952255674:android:55a76b8b6754260bc5ae83",
+        "android_client_info": {
+          "package_name": "com.shishir.appdns.locked"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD5GwHfqGK65n3RGk5gFTzaaqTZY-bcHz0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

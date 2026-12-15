@@ -41,7 +41,7 @@ jobs:
         env:
           APPDNS_STORE_PASSWORD: ${{ secrets.APPDNS_STORE_PASSWORD }}
           APPDNS_KEY_PASSWORD: ${{ secrets.APPDNS_KEY_PASSWORD }}
-        run: gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+        run: gradle :app:testDebugUnitTest :app:assembleRelease :approver:assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
 
       - name: Surface errors
         if: failure()
@@ -54,18 +54,23 @@ jobs:
       - name: Collect APK
         run: |
           cp app/build/outputs/apk/release/app-release.apk AppDNS-Locked.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs AppDNS-Locked.apk | head -3
+          cp approver/build/outputs/apk/release/approver-release.apk AppDNS-Approver.apk
+          for f in AppDNS-Locked.apk AppDNS-Approver.apk; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$f" | head -2
+          done
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AppDNS-Locked
-          path: AppDNS-Locked.apk
+          name: AppDNS-APKs
+          path: |
+            AppDNS-Locked.apk
+            AppDNS-Approver.apk
 
       - name: Publish rolling release (latest-build)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest-build --cleanup-tag -y || true
-          gh release create latest-build AppDNS-Locked.apk \
+          gh release create latest-build AppDNS-Locked.apk AppDNS-Approver.apk \
             --title "Latest build" --prerelease \
             --notes "Commit ${GITHUB_SHA::7} — built by GitHub Actions"

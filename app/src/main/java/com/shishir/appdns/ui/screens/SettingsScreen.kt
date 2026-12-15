@@ -59,7 +59,8 @@ fun SettingsScreen(
     vm: AppViewModel,
     snackbar: SnackbarHostState,
     onSetup: () -> Unit,
-    onProfiles: () -> Unit
+    onProfiles: () -> Unit,
+    onPair: () -> Unit
 ) {
     val context = LocalContext.current
     val snap by vm.store.snapshot.collectAsStateWithLifecycle()
@@ -172,11 +173,20 @@ fun SettingsScreen(
             val lockUi by LockManager.ui.collectAsStateWithLifecycle()
             SettingsGroup("ACCOUNTABILITY LOCK") {
                 when (lockUi.mode) {
-                    LockManager.Mode.DISARMED -> SettingRow(
-                        "Arm lock",
-                        "Test build: locks rules and settings. Partner pairing comes in a later phase.",
-                        onClick = { LockManager.arm() }
-                    )
+                    LockManager.Mode.DISARMED -> {
+                        SettingRow(
+                            "Set up accountability partner",
+                            "Pair a trusted person's phone with a QR code. Once paired, the lock turns on.",
+                            onClick = onPair
+                        )
+                        if (BuildConfig.LOCK_DEBUG_UNLOCK) {
+                            SettingRow(
+                                "Arm lock without a partner (test)",
+                                "Test builds only.",
+                                onClick = { LockManager.arm() }
+                            )
+                        }
+                    }
                     LockManager.Mode.UNLOCKED -> {
                         SettingRow("Lock now", "End the unlocked period early.", onClick = { LockManager.relock() })
                         if (BuildConfig.LOCK_DEBUG_UNLOCK) {
