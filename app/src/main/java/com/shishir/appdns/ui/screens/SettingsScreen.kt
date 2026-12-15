@@ -179,23 +179,9 @@ fun SettingsScreen(
                             "Pair a trusted person's phone with a QR code. Once paired, the lock turns on.",
                             onClick = onPair
                         )
-                        if (BuildConfig.LOCK_DEBUG_UNLOCK) {
-                            SettingRow(
-                                "Arm lock without a partner (test)",
-                                "Test builds only.",
-                                onClick = { LockManager.arm() }
-                            )
-                        }
                     }
                     LockManager.Mode.UNLOCKED -> {
                         SettingRow("Lock now", "End the unlocked period early.", onClick = { LockManager.relock() })
-                        if (BuildConfig.LOCK_DEBUG_UNLOCK) {
-                            SettingRow(
-                                "Disarm lock (test)",
-                                "Removes the lock entirely. Test builds only.",
-                                onClick = { LockManager.disarm() }
-                            )
-                        }
                     }
                     LockManager.Mode.LOCKED -> {}
                 }

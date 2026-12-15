@@ -71,5 +71,13 @@
             </intent-filter>
         </receiver>
 
+        <!-- Content-free wake-up pushes from the relay (the real data is read from Firestore and verified). -->
+        <service
+            android:name=".lock.LockMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

@@ -1,13 +1,18 @@
 package com.shishir.appdns.approver
 
+import android.Manifest
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +39,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -70,13 +78,48 @@ private fun ApproverScreen(vm: ApproverViewModel = viewModel()) {
                 Text(s.step, color = muted)
             }
             is ApproverViewModel.UiState.Paired -> {
+                val pending by vm.pending.collectAsStateWithLifecycle()
+                val message by vm.message.collectAsStateWithLifecycle()
+                val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+                LaunchedEffect(Unit) {
+                    if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
+
                 Text("Paired", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text("You are the accountability partner for the locked phone (key ${s.lockFp}).", color = muted)
-                Text("Your key ${s.ownFp}", color = muted, fontSize = 12.sp)
                 Text(
-                    "Nothing else to set up. Approval requests will arrive here as notifications in a later update.",
-                    color = muted
+                    "Unlock requests arrive as notifications. You can approve, enter your own number of minutes, or reject " +
+                        "without opening this app. Allow notifications, and exempt this app from battery optimisation, so they arrive reliably.",
+                    color = muted, fontSize = 13.sp
                 )
+                message?.let {
+                    Text(it, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                }
+
+                Text("Open requests", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                if (pending.isEmpty()) {
+                    Text("None right now.", color = muted)
+                }
+                pending.forEach { req ->
+                    var minutes by remember(req.id) { mutableStateOf("30") }
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (req.reason.isBlank()) "Unlock request" else "Unlock request: ${req.reason}", fontWeight = FontWeight.Medium)
+                        OutlinedTextField(
+                            minutes, { minutes = it.filter(Char::isDigit).take(3) },
+                            Modifier.fillMaxWidth(), singleLine = true, label = { Text("Minutes (1–720)") }
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = { vm.decide(req.id, minutes.toLongOrNull() ?: 0L) },
+                                enabled = (minutes.toLongOrNull() ?: 0L) in 1L..720L
+                            ) { Text("Approve") }
+                            OutlinedButton(onClick = { vm.decide(req.id, 0L) }) { Text("Reject") }
+                        }
+                    }
+                }
+                OutlinedButton(onClick = { vm.refresh() }, Modifier.fillMaxWidth()) { Text("Refresh") }
+                Text("Your key ${s.ownFp}", color = muted, fontSize = 12.sp)
             }
             else -> {
                 if (s is ApproverViewModel.UiState.Failed) {

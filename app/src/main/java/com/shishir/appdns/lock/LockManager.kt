@@ -36,8 +36,8 @@ import javax.crypto.SecretKey
  * HMAC-sealed with a non-extractable Android Keystore key; a record that fails verification is treated
  * as armed + locked.
  *
- * Phase 4 will call [grant] only after verifying the partner's signed approval. Until then the test
- * build exposes a local unlock (see BuildConfig.LOCK_DEBUG_UNLOCK).
+ * [grant] is called only by UnlockRequests, after the partner's signed approval has been verified.
+ * There is deliberately no way to disarm from inside the app.
  */
 object LockManager {
 
@@ -103,6 +103,8 @@ object LockManager {
         return if (leaseLeft(l) > 0L) Mode.UNLOCKED else Mode.LOCKED
     }
 
+    fun bootCount(): Int = currentBoot
+
     fun isLocked(): Boolean = mode() == Mode.LOCKED
     fun canModify(): Boolean = mode() != Mode.LOCKED
 
@@ -126,7 +128,7 @@ object LockManager {
         return true
     }
 
-    /** LOCKED/UNLOCKED -> UNLOCKED for [durationMs]. Phase 4 calls this only after verifying a signed approval. */
+    /** LOCKED/UNLOCKED -> UNLOCKED for [durationMs]. Callers must have verified a signed approval first. */
     @Synchronized
     fun grant(durationMs: Long, grantId: String): Boolean {
         if (!inited || !rec.armed) return false
@@ -145,17 +147,6 @@ object LockManager {
         if (!inited || !rec.armed || rec.lease == null) return false
         if (!commit(Record(armed = true, lease = null))) return false
         afterTransition()
-        return true
-    }
-
-    /** UNLOCKED -> DISARMED. Only possible while unlocked (i.e. approved). */
-    @Synchronized
-    fun disarm(): Boolean {
-        if (mode() != Mode.UNLOCKED) return false
-        if (!commit(Record(armed = false, lease = null))) return false
-        scheduledLeaseId = null
-        publish()
-        scheduleNext()
         return true
     }
 

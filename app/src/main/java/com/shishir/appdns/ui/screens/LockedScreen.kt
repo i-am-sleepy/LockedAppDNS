@@ -12,21 +12,28 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.shishir.appdns.BuildConfig
 import com.shishir.appdns.lock.LockManager
+import com.shishir.appdns.lock.UnlockRequests
 import com.shishir.appdns.ui.components.Pressable
 import com.shishir.appdns.ui.components.ShieldMark
 import kotlinx.coroutines.delay
@@ -79,22 +86,46 @@ private fun LockedScreen(ui: LockManager.Ui) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        if (BuildConfig.LOCK_DEBUG_UNLOCK) {
-            Spacer(Modifier.height(28.dp))
-            Pressable(
-                onClick = { LockManager.grant(5 * 60_000L, "test-${System.currentTimeMillis()}") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                Text(
-                    "TEST BUILD · Unlock for 5 minutes",
-                    Modifier.padding(16.dp).fillMaxWidth(),
-                    textAlign = TextAlign.Center,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp
-                )
+        Spacer(Modifier.height(24.dp))
+        RequestAccess()
+    }
+}
+
+@Composable
+private fun RequestAccess() {
+    val context = LocalContext.current
+    val req by UnlockRequests.ui.collectAsStateWithLifecycle()
+    var reason by remember { mutableStateOf("") }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    when (val r = req) {
+        UnlockRequests.Ui.Sending, UnlockRequests.Ui.Waiting -> {
+            CircularProgressIndicator()
+            Spacer(Modifier.height(12.dp))
+            Text(
+                if (r == UnlockRequests.Ui.Sending) "Sending your request…" else "Waiting for your partner to answer…",
+                fontSize = 13.sp, color = muted, textAlign = TextAlign.Center
+            )
+            Text("The request stays valid for 15 minutes.", fontSize = 12.sp, color = muted, textAlign = TextAlign.Center)
+        }
+        else -> {
+            when (r) {
+                UnlockRequests.Ui.Declined -> Text("Your partner declined.", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                UnlockRequests.Ui.Expired -> Text("The request expired without an answer.", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                is UnlockRequests.Ui.Failed -> Text(r.message, fontSize = 13.sp, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                else -> {}
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = reason,
+                onValueChange = { reason = it.take(120) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Reason (optional)") }
+            )
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = { UnlockRequests.request(context, reason) }, Modifier.fillMaxWidth()) {
+                Text("Request access")
             }
         }
     }

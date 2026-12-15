@@ -13,6 +13,7 @@ import com.shishir.appdns.shared.PairingException
 import com.shishir.appdns.shared.PairingRecord
 import com.shishir.appdns.shared.PairingStorage
 import com.shishir.appdns.shared.Protocol
+import com.shishir.appdns.shared.TokenSync
 import com.shishir.appdns.shared.await
 import com.shishir.appdns.shared.docFlow
 import kotlinx.coroutines.CancellationException
@@ -101,7 +102,7 @@ class PairingViewModel(app: Application) : AndroidViewModel(app) {
         if (!Crypto.constantTimeEquals(expected, given)) {
             throw PairingException("The partner's proof did not match this code. Create a new code and try again.")
         }
-        if (claimed.getString("approverDev") == dev && !BuildConfig.LOCK_DEBUG_UNLOCK) {
+        if (claimed.getString("approverDev") == dev && !BuildConfig.ALLOW_SAME_DEVICE) {
             throw PairingException("The partner app is on this same phone. It must be a different person's phone.")
         }
 
@@ -112,6 +113,7 @@ class PairingViewModel(app: Application) : AndroidViewModel(app) {
             throw PairingException("Could not save the pairing on this phone.")
         }
         LockManager.arm()
+        try { TokenSync.upload(ctx, storage, "lockFcm") } catch (_: Exception) {}
         _state.value = UiState.Paired(Crypto.fingerprint(Crypto.unb64(approverPub)))
     }
 

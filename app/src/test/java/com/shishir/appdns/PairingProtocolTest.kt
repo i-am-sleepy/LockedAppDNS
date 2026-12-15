@@ -80,4 +80,25 @@ class PairingProtocolTest {
         assertNotEquals(Protocol.deviceTag("abc"), Protocol.deviceTag("abd"))
         assertEquals(12, Protocol.deviceTag("abc").length)
     }
+
+    @Test fun requestAndGrantInputsBindEveryField() {
+        assertEquals("appdns-req-v1|$id|r1|n1|123|why", String(Protocol.requestInput(id, "r1", "n1", 123L, "why")))
+        assertEquals("appdns-grant-v1|$id|r1|n1|1800", String(Protocol.grantInput(id, "r1", "n1", 1800L)))
+        val g = String(Protocol.grantInput(id, "r1", "n1", 1800L))
+        assertNotEquals(g, String(Protocol.grantInput(id, "r2", "n1", 1800L)))   // other request
+        assertNotEquals(g, String(Protocol.grantInput(id, "r1", "n2", 1800L)))   // other nonce (replay on a new request)
+        assertNotEquals(g, String(Protocol.grantInput(id, "r1", "n1", 3600L)))   // longer duration
+        assertNotEquals(g, String(Protocol.grantInput(id, "r1", "n1", 0L)))      // decline vs approve
+    }
+
+    @Test fun grantSignatureCannotBeReusedForAnotherRequestOrDuration() {
+        val kp = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        val signed = Protocol.grantInput(id, "r1", "n1", 600L)
+        val sig = Signature.getInstance("SHA256withECDSA").run { initSign(kp.private); update(signed); sign() }
+        val pub = kp.public.encoded
+        assertTrue(Crypto.verify(pub, signed, sig))
+        assertFalse(Crypto.verify(pub, Protocol.grantInput(id, "r1", "n1", 601L), sig))
+        assertFalse(Crypto.verify(pub, Protocol.grantInput(id, "r9", "n1", 600L), sig))
+        assertFalse(Crypto.verify(pub, Protocol.grantInput(id, "r1", "n9", 600L), sig))
+    }
 }

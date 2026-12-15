@@ -13,8 +13,8 @@ android {
         applicationId = "com.shishir.appdns.approver"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1-pair"
+        versionCode = 2
+        versionName = "0.2-approve"
         // TEMPORARY test scaffold (until Phase 4): lets this app pair with a locked app on the same phone.
         buildConfigField("boolean", "ALLOW_SAME_DEVICE", "true")
     }
@@ -69,5 +69,6 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-messaging")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 }

@@ -11,6 +11,7 @@ import com.shishir.appdns.shared.PairingException
 import com.shishir.appdns.shared.PairingRecord
 import com.shishir.appdns.shared.PairingStorage
 import com.shishir.appdns.shared.Protocol
+import com.shishir.appdns.shared.TokenSync
 import com.shishir.appdns.shared.await
 import com.shishir.appdns.shared.docFlow
 import kotlinx.coroutines.CancellationException
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Partner side of pairing (see [Protocol]). */
@@ -32,18 +34,62 @@ class ApproverViewModel(app: Application) : AndroidViewModel(app) {
         data class Failed(val message: String) : UiState
     }
 
-    private val storage = PairingStorage(app, SEAL_ALIAS)
+    private val storage = PairingStorage(app, ApproverKeys.SEAL_ALIAS)
     private val _state = MutableStateFlow<UiState>(UiState.Unpaired)
     val state: StateFlow<UiState> = _state.asStateFlow()
+
+    private val _pending = MutableStateFlow<List<Approvals.Req>>(emptyList())
+    val pending: StateFlow<List<Approvals.Req>> = _pending.asStateFlow()
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
 
     init {
         storage.load()?.let {
             _state.value = UiState.Paired(
-                Crypto.fingerprint(DeviceKeys.publicKey(KEY_ALIAS)),
+                Crypto.fingerprint(DeviceKeys.publicKey(ApproverKeys.KEY_ALIAS)),
                 Crypto.fingerprint(Crypto.unb64(it.peerPub))
             )
+            syncToken()
+            refresh()
         }
     }
+
+    private fun syncToken() {
+        viewModelScope.launch {
+            try { withTimeout(15_000) { TokenSync.upload(getApplication<Application>(), storage, "approverFcm") } } catch (_: Exception) {}
+        }
+    }
+
+    /** Pulls open requests (fallback for when a push was missed). */
+    fun refresh() {
+        if (_state.value !is UiState.Paired) return
+        viewModelScope.launch {
+            try {
+                _pending.value = withTimeout(20_000) { Approvals.loadPending(getApplication<Application>()) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _message.value = Backend.friendly(e)
+            }
+        }
+    }
+
+    /** [minutes] = 0 rejects. */
+    fun decide(id: String, minutes: Long) {
+        viewModelScope.launch {
+            try {
+                withTimeout(20_000) { Approvals.decide(getApplication<Application>(), id, minutes * 60L) }
+                _message.value = if (minutes == 0L) "Rejected." else "Approved for $minutes min."
+                refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _message.value = e.message ?: Backend.friendly(e)
+            }
+        }
+    }
+
+    fun clearMessage() { _message.value = null }
 
     fun pair(text: String) {
         if (_state.value is UiState.Working || _state.value is UiState.Paired) return
@@ -72,7 +118,7 @@ class ApproverViewModel(app: Application) : AndroidViewModel(app) {
 
         _state.value = UiState.Working("Contacting the server…")
         val uid = Backend.net { Backend.ensureSignedIn() }
-        val ownPub = Crypto.b64(DeviceKeys.publicKey(KEY_ALIAS))
+        val ownPub = Crypto.b64(DeviceKeys.publicKey(ApproverKeys.KEY_ALIAS))
         val ref = FirebaseFirestore.getInstance().collection("pairs").document(qr.pairId)
 
         val snap = Backend.net { ref.get().await() }
@@ -115,10 +161,6 @@ class ApproverViewModel(app: Application) : AndroidViewModel(app) {
             throw PairingException("Could not save the pairing on this phone.")
         }
         _state.value = UiState.Paired(Crypto.fingerprint(Crypto.unb64(ownPub)), Crypto.fingerprint(Crypto.unb64(qr.lockPub)))
-    }
-
-    private companion object {
-        const val KEY_ALIAS = "appdns_approver_key"
-        const val SEAL_ALIAS = "appdns_approver_seal"
+        syncToken()
     }
 }

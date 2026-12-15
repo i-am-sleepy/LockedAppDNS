@@ -5,6 +5,7 @@ import com.shishir.appdns.core.BootReceiver
 import com.shishir.appdns.core.DnsEngine
 import com.shishir.appdns.core.Watchdog
 import com.shishir.appdns.lock.LockManager
+import com.shishir.appdns.lock.UnlockRequests
 
 class App : Application() {
     override fun onCreate() {
@@ -14,5 +15,7 @@ class App : Application() {
         Watchdog.ensureChannels(this)
         BootReceiver.schedulePeriodicCheck(this)
         LockManager.tick()
+        UnlockRequests.resume(this)
+        UnlockRequests.syncToken(this)
     }
 }

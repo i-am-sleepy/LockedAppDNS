@@ -13,11 +13,10 @@ android {
         applicationId = "com.shishir.appdns.locked"
         minSdk = 28
         targetSdk = 35
-        versionCode = 33
-        versionName = "3.0-lock3"
-        // TEMPORARY test scaffold (Phase 2-3): lets this build unlock itself locally. Removed in Phase 4,
-        // when unlocking requires a cryptographically verified approval from the partner.
-        buildConfigField("boolean", "LOCK_DEBUG_UNLOCK", "true")
+        versionCode = 34
+        versionName = "3.0-lock4"
+        // TEMPORARY test scaffold: allows pairing with an approver app on this same phone. Set to false for real use.
+        buildConfigField("boolean", "ALLOW_SAME_DEVICE", "true")
     }
 
     signingConfigs {
@@ -81,6 +80,7 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-messaging")
     implementation("com.google.zxing:core:3.5.3")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
