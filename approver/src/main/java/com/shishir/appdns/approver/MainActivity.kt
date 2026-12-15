@@ -175,13 +175,8 @@ private fun ApproverScreen(vm: ApproverViewModel = viewModel()) {
                 var confirmRemoval by remember { mutableStateOf(false) }
                 var confirmRelease by remember { mutableStateOf(false) }
                 Text("Remove the lock", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "If they need a new partner, or you can no longer do this, you can end the pairing. Their phone is then " +
-                        "unlocked and can pair with someone else.",
-                    color = muted, fontSize = 13.sp
-                )
                 OutlinedButton(onClick = { confirmRemoval = true }, Modifier.fillMaxWidth()) { Text("Generate removal code") }
-                OutlinedButton(onClick = { confirmRelease = true }, Modifier.fillMaxWidth()) { Text("Release this person now") }
+                OutlinedButton(onClick = { confirmRelease = true }, Modifier.fillMaxWidth()) { Text("Release") }
                 if (confirmRemoval) {
                     AlertDialog(
                         onDismissRequest = { confirmRemoval = false },

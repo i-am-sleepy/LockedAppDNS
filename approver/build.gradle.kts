@@ -13,8 +13,8 @@ android {
         applicationId = "com.shishir.appdns.approver"
         minSdk = 28
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4-camera"
+        versionCode = 5
+        versionName = "0.4.1"
         // TEMPORARY test scaffold (until Phase 4): lets this app pair with a locked app on the same phone.
         buildConfigField("boolean", "ALLOW_SAME_DEVICE", "true")
     }
