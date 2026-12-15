@@ -23,6 +23,10 @@ class PairingStorage(context: Context, private val sealAlias: String) {
         return PairingRecord(p[0], p[1], p[2], p[3], p[4].toLongOrNull() ?: return null)
     }
 
+    fun clear() {
+        prefs.edit().remove("rec").commit()
+    }
+
     fun save(r: PairingRecord): Boolean = try {
         prefs.edit().putString("rec", DeviceKeys.seal(sealAlias, listOf(r.pairId, r.peerPub, r.peerUid, r.selfUid, r.at).joinToString("|"))).commit()
     } catch (_: Exception) {

@@ -21,6 +21,7 @@ object Notifier {
     const val EXTRA_ID = "id"
     const val EXTRA_SEC = "sec"
     const val SEC_CUSTOM = -2L
+    const val SEC_RELEASE = -3L
     const val RI_KEY = "minutes"
 
     private fun ensureChannel(ctx: Context) {
@@ -53,24 +54,32 @@ object Notifier {
         if (!canPost(ctx)) return
         val req = Approvals.fetch(ctx, id) ?: return
         ensureChannel(ctx)
-        val who = if (req.reason.isBlank()) "Your partner asked to unlock AppDNS." else "Your partner asked to unlock AppDNS: ${req.reason}"
+        val who = when {
+            req.isRelease -> "They asked you to REMOVE the lock completely. This ends your role as their partner."
+            req.reason.isBlank() -> "Your partner asked to unlock AppDNS."
+            else -> "Your partner asked to unlock AppDNS: ${req.reason}"
+        }
         val text = if (hint == null) who else "$hint\n$who"
         val custom = NotificationCompat.Action.Builder(0, "Custom…", decideIntent(ctx, id, SEC_CUSTOM, true))
             .addRemoteInput(RemoteInput.Builder(RI_KEY).setLabel("Minutes (1–720)").build())
             .build()
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = NotificationCompat.Builder(ctx, CHANNEL)
+        val b = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle("Unlock request")
+            .setContentTitle(if (req.isRelease) "Request to remove the lock" else "Unlock request")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(open)
-            .addAction(0, "Approve 30 min", decideIntent(ctx, id, 1800L, false))
-            .addAction(custom)
-            .addAction(0, "Reject", decideIntent(ctx, id, 0L, false))
             .setTimeoutAfter(Approvals.VALID_MS)
-            .build()
+        if (req.isRelease) {
+            b.addAction(0, "Approve removal", decideIntent(ctx, id, SEC_RELEASE, false))
+        } else {
+            b.addAction(0, "Approve 30 min", decideIntent(ctx, id, 1800L, false))
+            b.addAction(custom)
+        }
+        b.addAction(0, "Reject", decideIntent(ctx, id, 0L, false))
+        val n = b.build()
         NotificationManagerCompat.from(ctx).notify(id.hashCode(), n)
     }
 

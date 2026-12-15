@@ -26,15 +26,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Asks the partner for an unlock and applies their signed answer.
+ * Asks the partner for an unlock (or for removal of the lock) and applies their signed answer.
  *
- * A grant is accepted only if: it answers THE request this phone is waiting on (id + nonce match), the
+ * An answer is accepted only if: it answers THE request this phone is waiting on (id + nonce match), the
  * partner's pinned key verifies its signature, the request is still valid on the monotonic clock, and it
- * has not been used. Whatever the server or the user does to documents cannot produce a valid grant.
+ * has not been used. A partner-signed release statement ends the pairing. Whatever the server or the
+ * user does to documents cannot produce a valid answer.
  */
 object UnlockRequests {
 
@@ -48,6 +50,9 @@ object UnlockRequests {
     }
 
     const val VALID_MS = 15 * 60_000L
+    const val KIND_UNLOCK = "unlock"
+    const val KIND_RELEASE = "release"
+    private const val RELEASE_DOC = "release"
     private const val LOCK_ALIAS = "appdns_lock_device"
     private const val SEAL_ALIAS = "appdns_pair_seal"
 
@@ -58,15 +63,18 @@ object UnlockRequests {
     private var watcher: Job? = null
 
     private fun db() = FirebaseFirestore.getInstance()
+    private fun pairRef(p: PairingRecord) = db().collection("pairs").document(p.pairId)
 
     private fun msLeft(p: PendingRequest): Long =
-        com.shishir.appdns.lock.LeaseMath.remainingMs(VALID_MS, p.elapsedAnchor, p.boot, SystemClock.elapsedRealtime(), LockManager.bootCount())
+        LeaseMath.remainingMs(VALID_MS, p.elapsedAnchor, p.boot, SystemClock.elapsedRealtime(), LockManager.bootCount())
+
+    fun reset() { _ui.value = Ui.Idle }
 
     // ------------------------------------------------------------------ public entry points
 
-    fun request(context: Context, reason: String) {
+    fun request(context: Context, reason: String, kind: String = KIND_UNLOCK) {
         val app = context.applicationContext
-        if (LockManager.mode() == LockManager.Mode.UNLOCKED) return
+        if (kind == KIND_UNLOCK && LockManager.mode() == LockManager.Mode.UNLOCKED) return
         val cur = _ui.value
         if (cur is Ui.Sending || cur is Ui.Waiting) return
         watcher?.cancel()
@@ -79,17 +87,17 @@ object UnlockRequests {
                 val nonce = Crypto.b64(Crypto.randomBytes(16))
                 val ts = System.currentTimeMillis()
                 val clean = reason.replace(Regex("[\\r\\n|]"), " ").trim().take(120)
-                val sig = DeviceKeys.sign(LOCK_ALIAS, Protocol.requestInput(pairing.pairId, id, nonce, ts, clean))
+                val sig = DeviceKeys.sign(LOCK_ALIAS, Protocol.requestInput(pairing.pairId, id, nonce, ts, kind, clean))
 
                 Backend.net {
-                    db().collection("pairs").document(pairing.pairId).collection("requests").document(id).set(
+                    pairRef(pairing).collection("requests").document(id).set(
                         mapOf(
-                            "nonce" to nonce, "reason" to clean, "ts" to ts, "sig" to Crypto.b64(sig),
+                            "nonce" to nonce, "reason" to clean, "ts" to ts, "kind" to kind, "sig" to Crypto.b64(sig),
                             "status" to "pending", "createdAt" to FieldValue.serverTimestamp()
                         )
                     ).await()
                 }
-                val pending = PendingRequest(id, nonce, SystemClock.elapsedRealtime(), LockManager.bootCount())
+                val pending = PendingRequest(id, nonce, SystemClock.elapsedRealtime(), LockManager.bootCount(), kind)
                 if (!RequestStore.save(app, pending)) throw PairingException("Could not save the request on this phone.")
                 _ui.value = Ui.Waiting
                 Relay.notify(pairing.pairId, "approver", "request", id)   // best effort; the partner can also open the app
@@ -102,9 +110,10 @@ object UnlockRequests {
         }
     }
 
-    /** Called at process start: keep waiting for a request that is still valid. */
+    /** Called at process start: keep waiting for a request that is still valid, and look for a release. */
     fun resume(context: Context) {
         val app = context.applicationContext
+        checkRelease(app)
         val pending = RequestStore.load(app) ?: return
         val pairing = PairingStorage(app, SEAL_ALIAS).load()
         if (pairing == null || msLeft(pending) <= 0L) {
@@ -125,13 +134,29 @@ object UnlockRequests {
         }
     }
 
+    /** The partner may have released this phone on their own initiative: look for their signed statement. */
+    fun checkRelease(context: Context) {
+        val app = context.applicationContext
+        if (LockManager.mode() == LockManager.Mode.DISARMED) return
+        scope.launch {
+            try {
+                val pairing = PairingStorage(app, SEAL_ALIAS).load() ?: return@launch
+                Backend.ensureSignedIn()
+                val snap = pairRef(pairing).collection("grants").document(RELEASE_DOC).get().await()
+                if (snap.exists()) processRelease(app, pairing, snap)
+            } catch (_: Exception) {}
+        }
+    }
+
     /** A push said "your answer is ready": fetch it directly (works even if the app was not running). */
     suspend fun onGrantPush(context: Context) {
         val app = context.applicationContext
-        val pending = RequestStore.load(app) ?: return
         val pairing = PairingStorage(app, SEAL_ALIAS).load() ?: return
         Backend.ensureSignedIn()
-        val snap = db().collection("pairs").document(pairing.pairId).collection("grants").document(pending.id).get().await()
+        val rel = pairRef(pairing).collection("grants").document(RELEASE_DOC).get().await()
+        if (rel.exists() && processRelease(app, pairing, rel)) return
+        val pending = RequestStore.load(app) ?: return
+        val snap = pairRef(pairing).collection("grants").document(pending.id).get().await()
         if (snap.exists()) handleGrant(app, pairing, pending, snap)
     }
 
@@ -147,14 +172,39 @@ object UnlockRequests {
     private suspend fun watch(app: Context, pairing: PairingRecord, pending: PendingRequest) {
         val left = msLeft(pending)
         if (left <= 0L) { expire(app); return }
-        val ref = db().collection("pairs").document(pairing.pairId).collection("grants").document(pending.id)
-        val snap = withTimeoutOrNull(left) { ref.docFlow().filterNotNull().first { it.exists() } }
-        if (snap == null) expire(app) else handleGrant(app, pairing, pending, snap)
+        val answer = pairRef(pairing).collection("grants").document(pending.id)
+        val release = pairRef(pairing).collection("grants").document(RELEASE_DOC)
+        val snap = withTimeoutOrNull(left) {
+            merge(answer.docFlow(), release.docFlow()).filterNotNull()
+                .first { it.exists() && (it.id != RELEASE_DOC || validRelease(pairing, it)) }
+        }
+        when {
+            snap == null -> expire(app)
+            snap.id == RELEASE_DOC -> processRelease(app, pairing, snap)
+            else -> handleGrant(app, pairing, pending, snap)
+        }
     }
 
     private fun expire(app: Context) {
         RequestStore.clear(app)
         _ui.value = Ui.Expired
+    }
+
+    private fun validRelease(pairing: PairingRecord, snap: DocumentSnapshot): Boolean {
+        if (snap.getString("kind") != KIND_RELEASE) return false
+        val sig = snap.getString("sig") ?: return false
+        return try {
+            Crypto.verify(Crypto.unb64(pairing.peerPub), Protocol.releaseInput(pairing.pairId), Crypto.unb64(sig))
+        } catch (_: Exception) { false }
+    }
+
+    private fun processRelease(app: Context, pairing: PairingRecord, snap: DocumentSnapshot): Boolean {
+        if (!validRelease(pairing, snap)) {
+            LockManager.recordTamper("invalid_release")
+            return false
+        }
+        ReleaseManager.release(app)
+        return true
     }
 
     @Synchronized
@@ -163,13 +213,15 @@ object UnlockRequests {
         val nonce = snap.getString("nonce")
         val dur = snap.getLong("durationSec")
         val sig = snap.getString("sig")
-        val valid = nonce == pending.nonce && dur != null && sig != null && try {
-            Crypto.verify(
-                Crypto.unb64(pairing.peerPub),
-                Protocol.grantInput(pairing.pairId, pending.id, pending.nonce, dur),
-                Crypto.unb64(sig)
-            )
-        } catch (_: Exception) { false }
+        val valid = nonce == pending.nonce && dur != null && sig != null &&
+            (pending.kind == KIND_UNLOCK || dur == 0L) &&                      // a removal request can only be declined here
+            try {
+                Crypto.verify(
+                    Crypto.unb64(pairing.peerPub),
+                    Protocol.grantInput(pairing.pairId, pending.id, pending.nonce, dur),
+                    Crypto.unb64(sig)
+                )
+            } catch (_: Exception) { false }
         if (!valid || dur == null) {
             RequestStore.clear(app)
             LockManager.recordTamper("invalid_grant")

@@ -13,8 +13,8 @@ android {
         applicationId = "com.shishir.appdns.approver"
         minSdk = 28
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2-approve"
+        versionCode = 4
+        versionName = "0.4-camera"
         // TEMPORARY test scaffold (until Phase 4): lets this app pair with a locked app on the same phone.
         buildConfigField("boolean", "ALLOW_SAME_DEVICE", "true")
     }
@@ -70,5 +70,9 @@ dependencies {
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
     implementation("com.google.firebase:firebase-messaging")
-    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    implementation("androidx.camera:camera-core:1.4.1")
+    implementation("androidx.camera:camera-camera2:1.4.1")
+    implementation("androidx.camera:camera-lifecycle:1.4.1")
+    implementation("androidx.camera:camera-view:1.4.1")
+    implementation("com.google.zxing:core:3.5.3")
 }

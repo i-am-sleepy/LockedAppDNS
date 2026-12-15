@@ -13,8 +13,8 @@ android {
         applicationId = "com.shishir.appdns.locked"
         minSdk = 28
         targetSdk = 35
-        versionCode = 34
-        versionName = "3.0-lock4"
+        versionCode = 36
+        versionName = "3.0-lock6"
         // TEMPORARY test scaffold: allows pairing with an approver app on this same phone. Set to false for real use.
         buildConfigField("boolean", "ALLOW_SAME_DEVICE", "true")
     }

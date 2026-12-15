@@ -1,7 +1,7 @@
 package com.shishir.appdns.approver
 
 import android.Manifest
-import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -20,11 +20,13 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -35,17 +37,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,6 +68,19 @@ private fun ApproverScreen(vm: ApproverViewModel = viewModel()) {
     val context = LocalContext.current
     var pasted by remember { mutableStateOf("") }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var scanning by remember { mutableStateOf(false) }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scanning = true
+        else vm.fail("Camera permission was denied. Allow the camera for AppDNS Approver, or paste the pairing code instead.")
+    }
+
+    if (scanning) {
+        QrScanner(
+            onResult = { scanning = false; vm.pair(it) },
+            onCancel = { scanning = false }
+        )
+        return
+    }
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -104,21 +120,86 @@ private fun ApproverScreen(vm: ApproverViewModel = viewModel()) {
                 pending.forEach { req ->
                     var minutes by remember(req.id) { mutableStateOf("30") }
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(if (req.reason.isBlank()) "Unlock request" else "Unlock request: ${req.reason}", fontWeight = FontWeight.Medium)
-                        OutlinedTextField(
-                            minutes, { minutes = it.filter(Char::isDigit).take(3) },
-                            Modifier.fillMaxWidth(), singleLine = true, label = { Text("Minutes (1–720)") }
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = { vm.decide(req.id, minutes.toLongOrNull() ?: 0L) },
-                                enabled = (minutes.toLongOrNull() ?: 0L) in 1L..720L
-                            ) { Text("Approve") }
-                            OutlinedButton(onClick = { vm.decide(req.id, 0L) }) { Text("Reject") }
+                        if (req.isRelease) {
+                            Text("Request to REMOVE the lock completely", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.error)
+                            Text("Approving ends your role as their partner. They can then pair with someone else.", color = muted, fontSize = 13.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(onClick = { vm.release() }) { Text("Approve removal") }
+                                OutlinedButton(onClick = { vm.decide(req.id, 0L) }) { Text("Reject") }
+                            }
+                        } else {
+                            Text(if (req.reason.isBlank()) "Unlock request" else "Unlock request: ${req.reason}", fontWeight = FontWeight.Medium)
+                            OutlinedTextField(
+                                minutes, { minutes = it.filter(Char::isDigit).take(3) },
+                                Modifier.fillMaxWidth(), singleLine = true, label = { Text("Minutes (1–720)") }
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = { vm.decide(req.id, minutes.toLongOrNull() ?: 0L) },
+                                    enabled = (minutes.toLongOrNull() ?: 0L) in 1L..720L
+                                ) { Text("Approve") }
+                                OutlinedButton(onClick = { vm.decide(req.id, 0L) }) { Text("Reject") }
+                            }
                         }
                     }
                 }
                 OutlinedButton(onClick = { vm.refresh() }, Modifier.fillMaxWidth()) { Text("Refresh") }
+
+                val issued by vm.code.collectAsStateWithLifecycle()
+                val clipboard = LocalClipboardManager.current
+                var codeMinutes by remember { mutableStateOf("15") }
+                Text("Emergency code", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "A one-time code you read out to them when you cannot answer a request. It works once and is valid for 10 minutes.",
+                    color = muted, fontSize = 13.sp
+                )
+                OutlinedTextField(
+                    codeMinutes, { codeMinutes = it.filter(Char::isDigit).take(3) },
+                    Modifier.fillMaxWidth(), singleLine = true, label = { Text("Unlock length in minutes (1–120)") }
+                )
+                Button(
+                    onClick = { vm.makeCode(codeMinutes.toLongOrNull() ?: 0L) },
+                    Modifier.fillMaxWidth(),
+                    enabled = (codeMinutes.toLongOrNull() ?: 0L) in 1L..120L
+                ) { Text("Generate unlock code") }
+                issued?.let {
+                    Text(it.code, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text(
+                        if (it.release) "Valid for 10 minutes · works once · REMOVES the lock completely"
+                        else "Valid for 10 minutes · works once · unlocks for ${it.minutes} min",
+                        color = muted, fontSize = 13.sp
+                    )
+                    OutlinedButton(onClick = { clipboard.setText(AnnotatedString(it.code)) }, Modifier.fillMaxWidth()) { Text("Copy code") }
+                }
+
+                var confirmRemoval by remember { mutableStateOf(false) }
+                var confirmRelease by remember { mutableStateOf(false) }
+                Text("Remove the lock", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "If they need a new partner, or you can no longer do this, you can end the pairing. Their phone is then " +
+                        "unlocked and can pair with someone else.",
+                    color = muted, fontSize = 13.sp
+                )
+                OutlinedButton(onClick = { confirmRemoval = true }, Modifier.fillMaxWidth()) { Text("Generate removal code") }
+                OutlinedButton(onClick = { confirmRelease = true }, Modifier.fillMaxWidth()) { Text("Release this person now") }
+                if (confirmRemoval) {
+                    AlertDialog(
+                        onDismissRequest = { confirmRemoval = false },
+                        title = { Text("Generate a removal code?") },
+                        text = { Text("Whoever enters this code on their phone removes the lock completely. Give it only to them, and only if you mean it.") },
+                        confirmButton = { TextButton(onClick = { confirmRemoval = false; vm.makeCode(0L, release = true) }) { Text("Generate") } },
+                        dismissButton = { TextButton(onClick = { confirmRemoval = false }) { Text("Cancel") } }
+                    )
+                }
+                if (confirmRelease) {
+                    AlertDialog(
+                        onDismissRequest = { confirmRelease = false },
+                        title = { Text("Release this person?") },
+                        text = { Text("This removes the lock from their phone right away and ends your role as their partner.") },
+                        confirmButton = { TextButton(onClick = { confirmRelease = false; vm.release() }) { Text("Release") } },
+                        dismissButton = { TextButton(onClick = { confirmRelease = false }) { Text("Cancel") } }
+                    )
+                }
                 Text("Your key ${s.ownFp}", color = muted, fontSize = 12.sp)
             }
             else -> {
@@ -131,7 +212,13 @@ private fun ApproverScreen(vm: ApproverViewModel = viewModel()) {
                     color = muted
                 )
                 Button(
-                    onClick = { scan(context, onText = { vm.pair(it) }, onError = { vm.fail(it) }) },
+                    onClick = {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                            scanning = true
+                        } else {
+                            cameraLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
                     Modifier.fillMaxWidth()
                 ) { Text("Scan QR code") }
 
@@ -145,11 +232,4 @@ private fun ApproverScreen(vm: ApproverViewModel = viewModel()) {
             }
         }
     }
-}
-
-private fun scan(context: Context, onText: (String) -> Unit, onError: (String) -> Unit) {
-    val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
-    GmsBarcodeScanning.getClient(context, options).startScan()
-        .addOnSuccessListener { b -> b.rawValue?.let(onText) }
-        .addOnFailureListener { onError(it.message ?: "The scanner is not available on this phone.") }
 }

@@ -13,6 +13,8 @@ import javax.crypto.spec.SecretKeySpec
 object Crypto {
     private val rng = SecureRandom()
 
+    fun randomInt(bound: Int): Int = rng.nextInt(bound)
+
     fun randomBytes(n: Int): ByteArray = ByteArray(n).also { rng.nextBytes(it) }
 
     fun b64(b: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(b)

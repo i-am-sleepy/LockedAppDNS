@@ -37,7 +37,7 @@ import javax.crypto.SecretKey
  * as armed + locked.
  *
  * [grant] is called only by UnlockRequests, after the partner's signed approval has been verified.
- * There is deliberately no way to disarm from inside the app.
+ * The only way out is a partner-signed release (see ReleaseManager); nothing in the UI can disarm.
  */
 object LockManager {
 
@@ -147,6 +147,17 @@ object LockManager {
         if (!inited || !rec.armed || rec.lease == null) return false
         if (!commit(Record(armed = true, lease = null))) return false
         afterTransition()
+        return true
+    }
+
+    /** ARMED -> DISARMED. Called only by ReleaseManager, after the partner's signed release was verified. */
+    @Synchronized
+    fun disarmAfterRelease(): Boolean {
+        if (!inited || !rec.armed) return false
+        if (!commit(Record(armed = false, lease = null))) return false
+        scheduledLeaseId = null
+        publish()
+        scheduleNext()
         return true
     }
 

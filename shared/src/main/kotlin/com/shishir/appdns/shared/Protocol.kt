@@ -36,8 +36,11 @@ object Protocol {
         "appdns-pair-confirm-v1|$pairId|$approverPub|$lockPub".toByteArray()
 
     /** What the locked phone signs when it asks for an unlock. */
-    fun requestInput(pairId: String, requestId: String, nonce: String, ts: Long, reason: String): ByteArray =
-        "appdns-req-v1|$pairId|$requestId|$nonce|$ts|$reason".toByteArray()
+    fun requestInput(pairId: String, requestId: String, nonce: String, ts: Long, kind: String, reason: String): ByteArray =
+        "appdns-req-v2|$pairId|$requestId|$nonce|$ts|$kind|$reason".toByteArray()
+
+    /** The partner's statement that ends this pairing and removes the lock (only ever valid for [pairId]). */
+    fun releaseInput(pairId: String): ByteArray = "appdns-release-v1|$pairId".toByteArray()
 
     /** What the partner signs to approve ([durationSec] > 0) or decline (0) one specific request. */
     fun grantInput(pairId: String, requestId: String, nonce: String, durationSec: Long): ByteArray =

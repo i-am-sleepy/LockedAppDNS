@@ -28,6 +28,11 @@ class DecisionReceiver : BroadcastReceiver() {
                     }
                     sec = minutes * 60L
                 }
+                if (sec == Notifier.SEC_RELEASE) {
+                    withTimeout(15_000) { Approvals.release(app) }
+                    Notifier.done(app, id, "Lock removed. You are no longer their partner.")
+                    return@launch
+                }
                 if (sec < 0L) return@launch
                 withTimeout(9_000) { Approvals.decide(app, id, sec) }
                 Notifier.done(app, id, if (sec == 0L) "Rejected." else "Approved for ${sec / 60} min.")

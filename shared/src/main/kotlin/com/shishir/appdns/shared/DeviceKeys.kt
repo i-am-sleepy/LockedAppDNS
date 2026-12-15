@@ -32,6 +32,11 @@ object DeviceKeys {
         return kpg.generateKeyPair().public.encoded
     }
 
+    /** Forgets a key pair so the next pairing starts with a fresh one. */
+    fun delete(alias: String) {
+        try { ks().deleteEntry(alias) } catch (_: Exception) {}
+    }
+
     fun sign(alias: String, data: ByteArray): ByteArray {
         val key = ks().getKey(alias, null) as PrivateKey
         val s = Signature.getInstance("SHA256withECDSA")

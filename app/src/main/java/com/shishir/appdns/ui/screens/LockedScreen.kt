@@ -12,16 +12,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,11 +36,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.shishir.appdns.lock.EmergencyCodes
 import com.shishir.appdns.lock.LockManager
 import com.shishir.appdns.lock.UnlockRequests
 import com.shishir.appdns.ui.components.Pressable
 import com.shishir.appdns.ui.components.ShieldMark
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Wraps every screen that can change configuration. Locked = nothing editable is shown. */
 @Composable
@@ -95,6 +101,7 @@ private fun LockedScreen(ui: LockManager.Ui) {
 private fun RequestAccess() {
     val context = LocalContext.current
     val req by UnlockRequests.ui.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(Unit) { UnlockRequests.checkRelease(context) }
     var reason by remember { mutableStateOf("") }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -126,6 +133,68 @@ private fun RequestAccess() {
             Spacer(Modifier.height(12.dp))
             Button(onClick = { UnlockRequests.request(context, reason) }, Modifier.fillMaxWidth()) {
                 Text("Request access")
+            }
+
+            var code by remember { mutableStateOf("") }
+            var codeMsg by remember { mutableStateOf<String?>(null) }
+            var busy by remember { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
+            Spacer(Modifier.height(24.dp))
+            Text("Or use a one-time emergency code from your partner", fontSize = 12.sp, color = muted, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = code,
+                onValueChange = { code = it.take(24) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Emergency code") }
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = {
+                    busy = true
+                    codeMsg = null
+                    scope.launch {
+                        val r = EmergencyCodes.redeem(context, code)
+                        busy = false
+                        when (r) {
+                            is EmergencyCodes.Result.Success -> code = ""
+                            EmergencyCodes.Result.Released -> code = ""
+                            is EmergencyCodes.Result.Error -> codeMsg = r.message
+                        }
+                    }
+                },
+                enabled = !busy && code.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (busy) "Checking…" else "Unlock with code") }
+            codeMsg?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+            }
+
+            var confirmRelease by remember { mutableStateOf(false) }
+            Spacer(Modifier.height(20.dp))
+            TextButton(onClick = { confirmRelease = true }) {
+                Text("Remove partner or reset lock…", fontSize = 12.sp, color = muted)
+            }
+            if (confirmRelease) {
+                AlertDialog(
+                    onDismissRequest = { confirmRelease = false },
+                    title = { Text("Remove the lock?") },
+                    text = {
+                        Text(
+                            "This asks your partner to remove the lock completely. Nothing changes unless they approve " +
+                                "(or give you a removal code). Afterwards you can pair with a new partner."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            confirmRelease = false
+                            UnlockRequests.request(context, "Remove the lock", UnlockRequests.KIND_RELEASE)
+                        }) { Text("Ask my partner") }
+                    },
+                    dismissButton = { TextButton(onClick = { confirmRelease = false }) { Text("Cancel") } }
+                )
             }
         }
     }

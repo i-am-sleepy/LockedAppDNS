@@ -62,6 +62,12 @@ class ApproverViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Pulls open requests (fallback for when a push was missed). */
     fun refresh() {
+        if (_state.value is UiState.Paired && storage.load() == null) {      // released from a notification
+            _state.value = UiState.Unpaired
+            _pending.value = emptyList()
+            _code.value = null
+            return
+        }
         if (_state.value !is UiState.Paired) return
         viewModelScope.launch {
             try {
@@ -90,6 +96,42 @@ class ApproverViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearMessage() { _message.value = null }
+
+    /** Ends this pairing and removes the lock on the other phone (after the on-screen confirmation). */
+    fun release() {
+        viewModelScope.launch {
+            try {
+                withTimeout(25_000) { Approvals.release(getApplication<Application>()) }
+                _pending.value = emptyList()
+                _code.value = null
+                _message.value = null
+                _state.value = UiState.Unpaired
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _message.value = e.message ?: Backend.friendly(e)
+            }
+        }
+    }
+
+    data class IssuedCode(val code: String, val minutes: Long, val release: Boolean = false)
+
+    private val _code = MutableStateFlow<IssuedCode?>(null)
+    val code: StateFlow<IssuedCode?> = _code.asStateFlow()
+
+    /** Makes a one-time emergency code. Shown only on screen; the server keeps just a hash. */
+    fun makeCode(minutes: Long, release: Boolean = false) {
+        viewModelScope.launch {
+            try {
+                val c = withTimeout(25_000) { CodeIssuer.create(getApplication<Application>(), minutes, release) }
+                _code.value = IssuedCode(c, minutes, release)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _message.value = e.message ?: Backend.friendly(e)
+            }
+        }
+    }
 
     fun pair(text: String) {
         if (_state.value is UiState.Working || _state.value is UiState.Paired) return

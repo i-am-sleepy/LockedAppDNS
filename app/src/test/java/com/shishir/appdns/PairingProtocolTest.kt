@@ -82,7 +82,8 @@ class PairingProtocolTest {
     }
 
     @Test fun requestAndGrantInputsBindEveryField() {
-        assertEquals("appdns-req-v1|$id|r1|n1|123|why", String(Protocol.requestInput(id, "r1", "n1", 123L, "why")))
+        assertEquals("appdns-req-v2|$id|r1|n1|123|unlock|why", String(Protocol.requestInput(id, "r1", "n1", 123L, "unlock", "why")))
+        assertNotEquals(String(Protocol.requestInput(id, "r1", "n1", 123L, "unlock", "x")), String(Protocol.requestInput(id, "r1", "n1", 123L, "release", "x")))
         assertEquals("appdns-grant-v1|$id|r1|n1|1800", String(Protocol.grantInput(id, "r1", "n1", 1800L)))
         val g = String(Protocol.grantInput(id, "r1", "n1", 1800L))
         assertNotEquals(g, String(Protocol.grantInput(id, "r2", "n1", 1800L)))   // other request
@@ -100,5 +101,11 @@ class PairingProtocolTest {
         assertFalse(Crypto.verify(pub, Protocol.grantInput(id, "r1", "n1", 601L), sig))
         assertFalse(Crypto.verify(pub, Protocol.grantInput(id, "r9", "n1", 600L), sig))
         assertFalse(Crypto.verify(pub, Protocol.grantInput(id, "r1", "n9", 600L), sig))
+    }
+
+    @Test fun releaseStatementIsBoundToOnePairingAndDiffersFromGrants() {
+        assertEquals("appdns-release-v1|$id", String(Protocol.releaseInput(id)))
+        assertNotEquals(String(Protocol.releaseInput(id)), String(Protocol.releaseInput(id.reversed())))
+        assertFalse(String(Protocol.releaseInput(id)).startsWith("appdns-grant"))
     }
 }
