@@ -74,6 +74,6 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")
     implementation("androidx.camera:camera-view:1.4.1")
-    implementation("com.google.guava:listenablefuture:1.0")   // CameraX futures
+    implementation("com.google.guava:guava:33.3.1-android")   // ListenableFuture type used by the CameraX API
     implementation("com.google.zxing:core:3.5.3")
 }
