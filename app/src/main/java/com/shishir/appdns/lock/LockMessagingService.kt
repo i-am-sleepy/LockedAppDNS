@@ -19,9 +19,16 @@ class LockMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        if (message.data["type"] != "grant") return
-        runBlocking {
-            try { withTimeout(9_000) { UnlockRequests.onGrantPush(applicationContext) } } catch (_: Exception) {}
+        when (message.data["type"]) {
+            "grant" -> runBlocking {
+                try { withTimeout(9_000) { UnlockRequests.onGrantPush(applicationContext) } } catch (_: Exception) {}
+            }
+            "ping" -> runBlocking {      // the relay is asking "are you alive?": answering stops any alert
+                try {
+                    LockManager.init(applicationContext)
+                    withTimeout(9_000) { Heartbeat.beat(applicationContext) }
+                } catch (_: Exception) {}
+            }
         }
     }
 }

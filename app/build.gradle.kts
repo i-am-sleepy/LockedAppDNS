@@ -13,8 +13,8 @@ android {
         applicationId = "com.shishir.appdns.locked"
         minSdk = 28
         targetSdk = 35
-        versionCode = 36
-        versionName = "3.0-lock6"
+        versionCode = 37
+        versionName = "3.0-lock7"
         // TEMPORARY test scaffold: allows pairing with an approver app on this same phone. Set to false for real use.
         buildConfigField("boolean", "ALLOW_SAME_DEVICE", "true")
     }
@@ -81,6 +81,7 @@ dependencies {
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
     implementation("com.google.firebase:firebase-messaging")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("com.google.zxing:core:3.5.3")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")

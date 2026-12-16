@@ -259,6 +259,7 @@ class DnsEngine private constructor(private val context: Context) {
         reapply()
         ExpectedDns.of(store.current, activeRulePkg)?.let { forceApply(it.first, it.second) }
         notifyTile()
+        com.shishir.appdns.lock.TamperGuard.checkAsync(context)      // repair accessibility etc. now that the lock is back on
     }
 
     fun labelOf(pkg: String): String {

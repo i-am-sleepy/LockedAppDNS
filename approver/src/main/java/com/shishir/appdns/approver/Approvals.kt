@@ -50,6 +50,13 @@ object Approvals {
         return if (ok) Req(d.id, reason, created, kind) else null
     }
 
+    /** When the locked phone last checked in (Google's clock), or null if it never has. */
+    suspend fun lastSeen(ctx: Context): Long? {
+        val rec = record(ctx)
+        Backend.ensureSignedIn()
+        return pairRef(rec).get().await().getTimestamp("lastSeenAt")?.toDate()?.time
+    }
+
     private fun fresh(r: Req) = System.currentTimeMillis() - r.createdAtMs < VALID_MS
 
     private suspend fun decided(rec: PairingRecord, id: String): Boolean =

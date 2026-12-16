@@ -40,6 +40,8 @@ class ApproverViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _pending = MutableStateFlow<List<Approvals.Req>>(emptyList())
     val pending: StateFlow<List<Approvals.Req>> = _pending.asStateFlow()
+    private val _lastSeen = MutableStateFlow<Long?>(null)
+    val lastSeen: StateFlow<Long?> = _lastSeen.asStateFlow()
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
@@ -69,6 +71,9 @@ class ApproverViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (_state.value !is UiState.Paired) return
+        viewModelScope.launch {
+            try { _lastSeen.value = withTimeout(15_000) { Approvals.lastSeen(getApplication<Application>()) } } catch (_: Exception) {}
+        }
         viewModelScope.launch {
             try {
                 _pending.value = withTimeout(20_000) { Approvals.loadPending(getApplication<Application>()) }

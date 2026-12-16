@@ -17,6 +17,7 @@ import androidx.core.app.RemoteInput
 /** Unlock-request notification with Approve / Custom minutes / Reject, answerable without opening the app. */
 object Notifier {
     private const val CHANNEL = "requests"
+    private const val CHANNEL_ALERTS = "phone_alerts"
     const val ACTION_DECIDE = "com.shishir.appdns.approver.DECIDE"
     const val EXTRA_ID = "id"
     const val EXTRA_SEC = "sec"
@@ -32,6 +33,49 @@ object Notifier {
                     .apply { description = "Someone asked you to approve an unlock" }
             )
         }
+    }
+
+    private fun ensureAlertChannel(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL_ALERTS) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_ALERTS, "Alerts about their phone", NotificationManager.IMPORTANCE_HIGH)
+                    .apply { description = "Tampering or silence on the locked phone" }
+            )
+        }
+    }
+
+    private fun alertText(kind: String) = when (kind) {
+        "silent" -> "AppDNS on their phone hasn't checked in for over 2 hours. The phone may be off or offline, or the app was stopped."
+        "app_removed" -> "AppDNS on their phone appears to be uninstalled, or its data was cleared."
+        "back_online" -> "AppDNS on their phone is checking in again."
+        "accessibility_off" -> "AppDNS's accessibility access was turned off on their phone and could not be restored."
+        "accessibility_restored" -> "They turned off AppDNS's accessibility access. It was switched back on automatically."
+        "permission_revoked" -> "AppDNS's secure-settings permission was removed on their phone. Protection cannot work until it is granted again."
+        "private_dns_changed" -> "They changed Private DNS by hand. AppDNS put it back."
+        "adb_on" -> "USB or wireless debugging is on on their phone."
+        "bad_codes" -> "Several wrong emergency codes were entered on their phone."
+        "invalid_answer" -> "An invalid or forged approval was rejected on their phone."
+        else -> "AppDNS reported something unusual on their phone."
+    }
+
+    /** Heads-up for a tamper / silence report. The text comes from a fixed list, never from the push itself. */
+    @SuppressLint("MissingPermission")
+    fun alert(ctx: Context, kind: String) {
+        if (!canPost(ctx)) return
+        ensureAlertChannel(ctx)
+        val text = alertText(kind)
+        val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(ctx, CHANNEL_ALERTS)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle("AppDNS alert")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(ctx).notify("alert:$kind".hashCode(), n)
     }
 
     private fun canPost(ctx: Context) =

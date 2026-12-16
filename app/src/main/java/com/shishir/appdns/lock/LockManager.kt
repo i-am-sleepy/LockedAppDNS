@@ -189,6 +189,7 @@ object LockManager {
             .apply()
         Log.w(TAG, "blocked/tamper: $kind")
         publish()
+        TamperGuard.onRaw(app, kind)
     }
 
     // ---------------------------------------------------------------- internals

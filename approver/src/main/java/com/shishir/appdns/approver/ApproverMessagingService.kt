@@ -19,10 +19,12 @@ class ApproverMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        if (message.data["type"] != "request") return
-        val id = message.data["ref"] ?: return
-        runBlocking {
-            try { withTimeout(9_000) { Notifier.showRequest(applicationContext, id) } } catch (_: Exception) {}
+        val ref = message.data["ref"] ?: ""
+        when (message.data["type"]) {
+            "request" -> runBlocking {
+                try { withTimeout(9_000) { Notifier.showRequest(applicationContext, ref) } } catch (_: Exception) {}
+            }
+            "tamper" -> Notifier.alert(applicationContext, ref)
         }
     }
 }

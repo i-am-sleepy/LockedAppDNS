@@ -6,6 +6,10 @@ const PROJECT = 'appdns-lock';
 const FS = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const TYPES = ['request', 'grant', 'tamper'];
+// Alerts the locked phone itself may report (the sweep adds 'silent', 'app_removed' and 'back_online').
+const CLIENT_TAMPER = ['accessibility_off', 'accessibility_restored', 'permission_revoked', 'private_dns_changed', 'adb_on', 'bad_codes', 'invalid_answer'];
+const PING_AFTER_MS = 45 * 60 * 1000;      // quiet this long: wake the phone with a push first
+const SILENT_AFTER_MS = 2 * 60 * 60 * 1000; // still quiet after this long: tell the partner
 
 let cachedAccess = null; // { value, exp }
 let cachedJwks = null;   // { keys, exp }
@@ -84,7 +88,77 @@ async function accessToken(sa) {
   return j.access_token;
 }
 
+async function sendPush(token, target, data) {
+  return fetch(`https://fcm.googleapis.com/v1/projects/${PROJECT}/messages:send`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({ message: { token: target, data, android: { priority: 'HIGH', ttl: '900s' } } }),
+  });
+}
+
+async function setAlertState(token, pairId, value) {
+  await fetch(`${FS}/pairs/${pairId}?updateMask.fieldPaths=silentAlertFor`, {
+    method: 'PATCH',
+    headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({ fields: { silentAlertFor: { stringValue: value } } }),
+  });
+}
+
+// Dead-man's switch: runs on a cron trigger. A phone that stops checking in is first pinged by push
+// (a healthy phone answers even in Doze). No answer for long enough, or a push that bounces because the
+// app was uninstalled or its data cleared, alerts the partner. One alert per quiet period.
+async function sweep(env) {
+  const token = await accessToken(JSON.parse(env.FCM_SERVICE_ACCOUNT));
+  const q = await fetch(`${FS}:runQuery`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'pairs' }],
+        where: { fieldFilter: { field: { fieldPath: 'state' }, op: 'EQUAL', value: { stringValue: 'paired' } } },
+        limit: 500,
+      },
+    }),
+  });
+  const rows = await q.json();
+  const now = Date.now();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const doc = row.document;
+    if (!doc) continue;
+    const f = doc.fields || {};
+    const pairId = doc.name.split('/').pop();
+    const str = (k) => (f[k] && f[k].stringValue) || '';
+    const ts = (k) => (f[k] && f[k].timestampValue) || '';
+    const lastIso = ts('lastSeenAt') || ts('createdAt');
+    const approver = str('approverFcm');
+    if (!lastIso || !approver) continue;
+    const quiet = now - Date.parse(lastIso);
+    const alerted = str('silentAlertFor');
+    const alert = (kind) => sendPush(token, approver, { type: 'tamper', pairId, ref: kind });
+
+    if (quiet > PING_AFTER_MS) {
+      const lock = str('lockFcm');
+      if (lock) {
+        const ping = await sendPush(token, lock, { type: 'ping', pairId, ref: '' });
+        if (ping.status === 404 && alerted !== 'removed:' + lastIso) {          // token gone: app removed or data cleared
+          if ((await alert('app_removed')).ok) await setAlertState(token, pairId, 'removed:' + lastIso);
+          continue;
+        }
+      }
+      if (quiet > SILENT_AFTER_MS && alerted !== 'silent:' + lastIso && alerted !== 'removed:' + lastIso) {
+        if ((await alert('silent')).ok) await setAlertState(token, pairId, 'silent:' + lastIso);
+      }
+    } else if (alerted) {
+      if ((await alert('back_online')).ok) await setAlertState(token, pairId, '');
+    }
+  }
+}
+
 export default {
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(sweep(env));
+  },
+
   async fetch(request, env) {
     if (request.method !== 'POST') return json({ ok: true, service: 'appdns-relay' });
 
@@ -103,6 +177,8 @@ export default {
         return json({ error: 'bad request' }, 400);
       }
 
+      if (type === 'tamper' && (to !== 'approver' || !CLIENT_TAMPER.includes(ref))) return json({ error: 'bad request' }, 400);
+
       const token = await accessToken(JSON.parse(env.FCM_SERVICE_ACCOUNT));
       const r = await fetch(`${FS}/pairs/${pairId}`, { headers: { authorization: 'Bearer ' + token } });
       const f = (await r.json()).fields;
@@ -117,13 +193,7 @@ export default {
       const target = to === 'approver' ? str('approverFcm') : str('lockFcm');
       if (!target) return json({ error: 'no push token yet' }, 409);
 
-      const res = await fetch(`https://fcm.googleapis.com/v1/projects/${PROJECT}/messages:send`, {
-        method: 'POST',
-        headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          message: { token: target, data: { type, pairId, ref: ref || '' }, android: { priority: 'HIGH', ttl: '900s' } },
-        }),
-      });
+      const res = await sendPush(token, target, { type, pairId, ref: ref || '' });
       return json({ ok: res.ok, status: res.status }, res.ok ? 200 : 502);
     } catch (e) {
       return json({ error: 'server error' }, 500);

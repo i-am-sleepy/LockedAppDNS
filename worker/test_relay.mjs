@@ -79,5 +79,63 @@ reset(); pairFields = null; r = await call(base, await idToken()); assert.equal(
 reset(); pairFields.state = S('claimed'); r = await call(base, await idToken()); assert.equal(r.status, 409);
 reset(); delete pairFields.approverFcm; r = await call(base, await idToken()); assert.equal(r.status, 409);
 
+
+// ---- client tamper alerts are whitelisted and only go lock -> approver
+reset(); r = await call({ ...base, type: 'tamper', ref: 'adb_on' }, await idToken());
+assert.equal(r.status, 200); assert.deepEqual(sent.message.data, { type: 'tamper', pairId: PID, ref: 'adb_on' });
+reset(); r = await call({ ...base, type: 'tamper', ref: 'silent' }, await idToken());            // only the sweep may say "silent"
+assert.equal(r.status, 400);
+reset(); r = await call({ ...base, type: 'tamper', ref: 'made_up' }, await idToken()); assert.equal(r.status, 400);
+reset(); r = await call({ ...base, type: 'tamper', to: 'lock', ref: 'adb_on' }, await idToken({ sub: 'apprUid1' })); assert.equal(r.status, 400);
+
+// ---- dead-man sweep (cron)
+let rows, pushes, patches;
+const T = (msAgo) => ({ timestampValue: new Date(Date.now() - msAgo).toISOString() });
+const row = (id, f) => ({ document: { name: `projects/appdns-lock/databases/(default)/documents/pairs/${id}`, fields: { state: S('paired'), approverFcm: S('APPRTOKEN'), lockFcm: S('LOCKTOKEN'), ...f } } });
+const realFetch = globalThis.fetch;
+let pingStatus = 200;
+globalThis.fetch = async (url, init = {}) => {
+  const u = String(url);
+  if (u.endsWith(':runQuery')) return Response.json(rows);
+  if (u.includes('messages:send')) {
+    const m = JSON.parse(init.body).message; pushes.push(m);
+    return m.data.type === 'ping' && pingStatus !== 200 ? new Response('{}', { status: pingStatus }) : Response.json({ name: 'ok' });
+  }
+  if (init.method === 'PATCH') { patches.push(JSON.parse(init.body).fields.silentAlertFor.stringValue); return Response.json({}); }
+  return realFetch(url, init);
+};
+const sweep = async () => { pushes = []; patches = []; const jobs = []; await worker.scheduled({}, env, { waitUntil: (p) => jobs.push(p) }); await Promise.all(jobs); };
+const MIN = 60e3;
+const typesOf = () => pushes.map((m) => m.data.type + (m.data.type === 'tamper' ? ':' + m.data.ref : ''));
+
+rows = [row('a'.repeat(32), { lastSeenAt: T(10 * MIN) })];                          // healthy
+await sweep(); assert.deepEqual(typesOf(), []); assert.deepEqual(patches, []);
+
+const lastA = T(50 * MIN); rows = [row('a'.repeat(32), { lastSeenAt: lastA })];     // quiet 50 min: ping only
+await sweep(); assert.deepEqual(typesOf(), ['ping']); assert.equal(pushes[0].token, 'LOCKTOKEN'); assert.deepEqual(patches, []);
+
+const lastB = T(150 * MIN); rows = [row('b'.repeat(32), { lastSeenAt: lastB })];    // quiet 2.5 h: ping + alert
+await sweep(); assert.deepEqual(typesOf(), ['ping', 'tamper:silent']); assert.equal(pushes[1].token, 'APPRTOKEN');
+assert.deepEqual(patches, ['silent:' + lastB.timestampValue]);
+
+rows = [row('b'.repeat(32), { lastSeenAt: lastB, silentAlertFor: S('silent:' + lastB.timestampValue) })];   // same episode: no repeat alert
+await sweep(); assert.deepEqual(typesOf(), ['ping']); assert.deepEqual(patches, []);
+
+rows = [row('b'.repeat(32), { lastSeenAt: T(5 * MIN), silentAlertFor: S('silent:' + lastB.timestampValue) })]; // came back
+await sweep(); assert.deepEqual(typesOf(), ['tamper:back_online']); assert.deepEqual(patches, ['']);
+
+const lastC = T(60 * MIN); pingStatus = 404; rows = [row('c'.repeat(32), { lastSeenAt: lastC })];  // push bounces: app removed
+await sweep(); assert.deepEqual(typesOf(), ['ping', 'tamper:app_removed']); assert.deepEqual(patches, ['removed:' + lastC.timestampValue]);
+rows = [row('c'.repeat(32), { lastSeenAt: lastC, silentAlertFor: S('removed:' + lastC.timestampValue) })];
+await sweep(); assert.deepEqual(typesOf(), ['ping']); assert.deepEqual(patches, []);                // no duplicate
+pingStatus = 200;
+
+rows = [row('d'.repeat(32), { createdAt: T(300 * MIN) })];                          // never checked in since pairing
+await sweep(); assert.deepEqual(typesOf(), ['ping', 'tamper:silent']);
+rows = [row('e'.repeat(32), { lastSeenAt: T(300 * MIN), approverFcm: S('') })];     // no partner token yet: skipped
+await sweep(); assert.deepEqual(typesOf(), []);
+rows = [{ readTime: 'x' }];                                                         // empty query result shape
+await sweep(); assert.deepEqual(typesOf(), []);
+
 assert.equal(oauthCalls, 1, 'access token is cached across requests');
 console.log('relay.js: all checks passed');

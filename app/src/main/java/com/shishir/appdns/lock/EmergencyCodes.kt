@@ -124,6 +124,7 @@ object EmergencyCodes {
         }
         e.commit()
         LockManager.recordTamper("bad_code")
+        if (fails >= MAX_FAILS) TamperGuard.report(ctx, "bad_codes")
         return Result.Error(if (fails >= MAX_FAILS) "Too many wrong codes. Try again in 15 min." else INVALID)
     }
 

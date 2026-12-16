@@ -109,6 +109,11 @@ private fun ApproverScreen(vm: ApproverViewModel = viewModel()) {
                         "without opening this app. Allow notifications, and exempt this app from battery optimisation, so they arrive reliably.",
                     color = muted, fontSize = 13.sp
                 )
+                val lastSeen by vm.lastSeen.collectAsStateWithLifecycle()
+                Text(
+                    lastSeen?.let { "Their phone last checked in ${ago(it)}." } ?: "Their phone has not checked in yet.",
+                    color = muted, fontSize = 13.sp
+                )
                 message?.let {
                     Text(it, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 }
@@ -226,5 +231,15 @@ private fun ApproverScreen(vm: ApproverViewModel = viewModel()) {
                 ) { Text("Pair with this code") }
             }
         }
+    }
+}
+
+private fun ago(ms: Long): String {
+    val m = (System.currentTimeMillis() - ms) / 60_000L
+    return when {
+        m < 1L -> "just now"
+        m < 60L -> "$m min ago"
+        m < 48L * 60L -> "${m / 60L} h ago"
+        else -> "${m / (24L * 60L)} days ago"
     }
 }
